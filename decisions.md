@@ -357,6 +357,30 @@ The automation must safely handle repeated requests, interruptions and temporary
 
 Invalid requests and permanent failures stop the workflow and report actionable errors.
 
+### Checkpoint Locking, Duplicate Prevention and Failure Recovery
+
+- **Checkpointing:** Workflow progress is stored in Amazon S3 so that interrupted or failed provisioning workflows can resume without starting from scratch.
+
+- **Locking:** Concurrent provisioning requests for the same service must be prevented to avoid resource conflicts.
+
+- **Duplicate prevention:** Each service uses a unique identifier. Provisioning operations must be idempotent and check whether resources already exist before creating them.
+
+- **Failure recovery:** Workflows resume from the last verified successful checkpoint and reconcile recorded progress against existing resources.
+
+- **Retry strategy:** Temporary failures are handled using bounded retries with exponential backoff. Permanent failures stop the workflow and report actionable errors.
+
+The exact locking mechanism and checkpoint reconciliation following infrastructure teardown remain subject to confirmation.
+
+Checkpointing: Workflow progress is stored in Amazon S3 so that interrupted or failed provisioning workflows can resume without starting from scratch.
+
+Locking: Concurrent provisioning requests for the same service must be prevented to avoid resource conflicts.
+
+Duplicate prevention: Each service uses a unique identifier. Provisioning operations must be idempotent and check whether resources already exist before creating them.
+
+Failure recovery: Workflows resume from the last verified successful checkpoint and reconcile recorded progress against existing resources.
+
+Retry strategy: Temporary failures are handled using bounded retries with exponential backoff. Permanent failures stop the workflow and report actionable errors.
+
 ### Alternatives and Trade-offs
 
 | Option | Advantages | Disadvantages |
