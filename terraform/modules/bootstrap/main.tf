@@ -10,7 +10,7 @@ terraform {
   }
 }
 
-# AWS provider configuration
+# Restrict deployment to the team AWS account
 provider "aws" {
   region              = var.aws_region
   allowed_account_ids = ["673664038538"]
@@ -27,16 +27,9 @@ provider "aws" {
   }
 }
 
-# Input variables
-variable "aws_region" {
-  description = "AWS region for infrastructure deployment"
-  type        = string
-}
-
-# Retrieve the current AWS account ID
 data "aws_caller_identity" "current" {}
 
-# Reusable IAM role identifiers and state paths
+# IAM roles and Terraform state paths
 locals {
   plan_role_arn = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/team-charlie-terraform-plan"
 
@@ -55,50 +48,44 @@ locals {
     local.bootstrap_role_arn
   ]
 
-  # Environment infrastructure state
   state_keys = [
     "dev/terraform.tfstate",
     "prod/terraform.tfstate"
   ]
 
-  # Foundational infrastructure state
+  # Keep foundational state separate from environment state
   foundational_state_keys = [
     "bootstrap/terraform.tfstate",
     "oidc/terraform.tfstate"
   ]
 
-  # Generate environment state ARNs
   state_arns = [
     for key in local.state_keys :
     "${aws_s3_bucket.state.arn}/${key}"
   ]
 
-  # Generate environment lock ARNs
   lock_arns = [
     for arn in local.state_arns :
     "${arn}.tflock"
   ]
 
-  # Generate foundational state ARNs
   foundational_state_arns = [
     for key in local.foundational_state_keys :
     "${aws_s3_bucket.state.arn}/${key}"
   ]
 
-  # Generate foundational lock ARNs
   foundational_lock_arns = [
     for arn in local.foundational_state_arns :
     "${arn}.tflock"
   ]
 }
 
-# S3 bucket for Terraform remote state
+# Terraform remote state storage
 resource "aws_s3_bucket" "state" {
   bucket        = "golden-path-state-${data.aws_caller_identity.current.account_id}"
   force_destroy = false
 }
 
-# Enable state versioning
 resource "aws_s3_bucket_versioning" "state" {
   bucket = aws_s3_bucket.state.id
 
@@ -107,7 +94,6 @@ resource "aws_s3_bucket_versioning" "state" {
   }
 }
 
-# Enable server-side encryption
 resource "aws_s3_bucket_server_side_encryption_configuration" "state" {
   bucket = aws_s3_bucket.state.id
 
@@ -118,7 +104,6 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "state" {
   }
 }
 
-# Block all public access
 resource "aws_s3_bucket_public_access_block" "state" {
   bucket = aws_s3_bucket.state.id
 
@@ -128,8 +113,8 @@ resource "aws_s3_bucket_public_access_block" "state" {
   restrict_public_buckets = true
 }
 
-# Enforce security restrictions on Terraform state
-# Access grants are managed through IAM identity policies
+# Access is granted through IAM identity policies.
+# The bucket policy enforces additional security restrictions.
 resource "aws_s3_bucket_policy" "state" {
   bucket = aws_s3_bucket.state.id
 
@@ -141,7 +126,6 @@ resource "aws_s3_bucket_policy" "state" {
     Version = "2012-10-17"
 
     Statement = [
-      # Require encrypted HTTPS connections
       {
         Sid       = "DenyInsecureTransport"
         Effect    = "Deny"
@@ -161,7 +145,6 @@ resource "aws_s3_bucket_policy" "state" {
         }
       },
 
-      # Prevent unauthorised identities from listing state
       {
         Sid       = "DenyUnauthorisedListing"
         Effect    = "Deny"
@@ -181,7 +164,6 @@ resource "aws_s3_bucket_policy" "state" {
         }
       },
 
-      # Prevent unauthorised object access
       {
         Sid       = "DenyUnauthorisedObjectAccess"
         Effect    = "Deny"
@@ -196,7 +178,7 @@ resource "aws_s3_bucket_policy" "state" {
         }
       },
 
-      # Restrict bootstrap and OIDC state to the SSO role
+      # Prevent routine CI pipelines from modifying foundational state
       {
         Sid       = "ProtectFoundationalState"
         Effect    = "Deny"
@@ -215,7 +197,6 @@ resource "aws_s3_bucket_policy" "state" {
         }
       },
 
-      # Prevent unauthorised environment state writes
       {
         Sid       = "DenyUnauthorisedStateWrite"
         Effect    = "Deny"
@@ -230,7 +211,7 @@ resource "aws_s3_bucket_policy" "state" {
         }
       },
 
-      # Protect state files and previous versions from deletion
+      # Protect state history while allowing authorised lock-file deletion
       {
         Sid       = "DenyStateDeletion"
         Effect    = "Deny"
@@ -250,7 +231,7 @@ resource "aws_s3_bucket_policy" "state" {
   })
 }
 
-# ECR repository for container images
+# Container image registry
 resource "aws_ecr_repository" "main" {
   name                 = "golden-path"
   image_tag_mutability = "IMMUTABLE"
@@ -262,15 +243,4 @@ resource "aws_ecr_repository" "main" {
   encryption_configuration {
     encryption_type = "AES256"
   }
-}
-
-# Outputs
-output "state_bucket_name" {
-  description = "Name of the Terraform remote state bucket"
-  value       = aws_s3_bucket.state.id
-}
-
-output "ecr_repository_url" {
-  description = "URL of the ECR repository"
-  value       = aws_ecr_repository.main.repository_url
 }
