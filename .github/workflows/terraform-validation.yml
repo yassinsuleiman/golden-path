@@ -1,0 +1,136 @@
+name: Terraform Validation
+
+on:
+  workflow_call:
+    inputs:
+      working-directory:
+        description: "Terraform configuration directory"
+        required: true
+        type: string
+
+      terraform-version:
+        description: "Terraform CLI version"
+        required: false
+        type: string
+        default: "1.14.5"
+
+    outputs:
+      plan-summary:
+        description: "Sanitised Terraform plan summary"
+        value: ${{ jobs.validate.outputs.plan-summary }}
+
+permissions: {}
+
+jobs:
+  validate:
+    name: Terraform Validate and Plan
+    runs-on: ubuntu-latest
+
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+
+    permissions:
+      contents: read
+      id-token: write
+
+    outputs:
+      plan-summary: ${{ steps.summary.outputs.plan-summary }}
+
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ inputs.working-directory }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd
+        with:
+          terraform_version: ${{ inputs.terraform-version }}
+          terraform_wrapper: false
+
+      - name: Check Terraform formatting
+        run: terraform fmt -check -recursive
+
+      - name: Initialise Terraform without backend
+        run: terraform init -backend=false -input=false
+
+      - name: Validate Terraform configuration
+        run: terraform validate
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e
+        with:
+          role-to-assume: arn:aws:iam::${{ vars.AWS_ACCOUNT_ID }}:role/team-charlie-terraform-plan
+          aws-region: eu-west-2
+          allowed-account-ids: ${{ vars.AWS_ACCOUNT_ID }}
+          role-session-name: terraform-plan-${{ github.run_id }}
+
+      - name: Initialise Terraform remote backend
+        run: terraform init -input=false -reconfigure
+
+      - name: Generate Terraform plan
+        run: |
+          if ! terraform plan -input=false -out=tfplan > "$RUNNER_TEMP/terraform-plan.log" 2>&1; then
+            echo "::error::Terraform planning failed"
+            exit 1
+          fi
+
+      - name: Generate plan summary
+        id: summary
+        run: |
+          SUMMARY=$(terraform show -json tfplan | jq -r '
+            [.resource_changes[]? |
+            select(.change.actions != ["no-op"])] |
+            if length == 0 then
+              "No resource changes."
+            else
+              .[] |
+              "\(.address | split("[")[0]): \(.change.actions | join(", "))"
+            end
+          ')
+
+          {
+            echo "plan-summary<<EOF"
+            echo "$SUMMARY"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+          {
+            echo "## Terraform Plan Summary"
+            echo '```text'
+            echo "$SUMMARY"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Clean up Terraform plan
+        if: always()
+        run: rm -f tfplan "$RUNNER_TEMP/terraform-plan.log"
+
+  publish-plan:
+    name: Publish Terraform Plan
+    needs: validate
+    runs-on: ubuntu-latest
+
+    permissions:
+      pull-requests: write
+
+    steps:
+      - name: Post plan summary on pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PLAN_SUMMARY: ${{ needs.validate.outputs.plan-summary }}
+        run: |
+          {
+            echo "## Terraform Plan Summary"
+            echo
+            echo '```text'
+            printf '%s\n' "$PLAN_SUMMARY"
+            echo '```'
+          } | gh pr comment "$PR_NUMBER" \
+            --repo "$GITHUB_REPOSITORY" \
+            --body-file -
