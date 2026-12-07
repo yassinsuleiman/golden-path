@@ -1,0 +1,36 @@
+
+{
+    "resource_changes": [
+      {
+        "address": "aws_s3_bucket.state",
+        "change": {
+          "actions": ["create"]
+        }
+      },
+      {
+        "address": "aws_iam_role.main",
+        "change": {
+          "actions": ["update"]
+        }
+      },
+      {
+        "address": "aws_ecr_repository.old",
+        "change": {
+          "actions": ["delete"]
+        }
+      },
+      {
+        "address": "aws_vpc.main",
+        "change": {
+          "actions": ["no-op"]
+        }
+      },
+      {
+        "address": "aws_instance.worker",
+        "change": {
+          "actions": ["delete", "create"]
+        }
+      }
+    ]
+  }
+  

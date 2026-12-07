@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+case "$*" in
+  "api --paginate --slurp "*)
+    case "${MOCK_SCENARIO:?}" in
+      existing)
+        jq -s '.' tests/fixtures/pr-comments.json
+        ;;
+      empty)
+        echo '[[]]'
+        ;;
+      failure)
+        echo "Simulated GitHub API failure" >&2
+        exit 1
+        ;;
+      *)
+        exit 1
+        ;;
+    esac
+    ;;
+
+  "api --method PATCH "*)
+    echo "MOCK PATCH: $4"
+    ;;
+
+  "api --method POST "*)
+    echo "MOCK POST: $4"
+    ;;
+
+  *)
+    echo "Unexpected GitHub command" >&2
+    exit 1
+    ;;
+esac

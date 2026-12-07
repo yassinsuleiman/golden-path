@@ -1,0 +1,32 @@
+
+[
+    {
+      "id": 101,
+      "user": {
+        "login": "github-actions[bot]"
+      },
+      "body": "<!-- terraform-plan:dev -->\nOld development plan"
+    },
+    {
+      "id": 102,
+      "user": {
+        "login": "github-actions[bot]"
+      },
+      "body": "<!-- terraform-plan:prod -->\nOld production plan"
+    },
+    {
+      "id": 103,
+      "user": {
+        "login": "team-engineer"
+      },
+      "body": "The infrastructure looks good."
+    },
+    {
+      "id": 104,
+      "user": {
+        "login": "team-engineer"
+      },
+      "body": "<!-- terraform-plan:dev -->\nManual comment"
+    }
+  ]
+  

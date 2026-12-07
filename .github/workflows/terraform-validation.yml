@@ -1,3 +1,4 @@
+
 name: Terraform Validation
 
 on:
@@ -14,12 +15,22 @@ on:
         type: string
         default: "1.14.5"
 
+      plan-scope:
+        description: "Unique identifier for the Terraform configuration"
+        required: false
+        type: string
+        default: "default"
+
     outputs:
       plan-summary:
         description: "Sanitised Terraform plan summary"
         value: ${{ jobs.validate.outputs.plan-summary }}
 
 permissions: {}
+
+concurrency:
+  group: terraform-plan-${{ github.event.pull_request.number }}-${{ inputs.plan-scope }}
+  cancel-in-progress: true
 
 jobs:
   validate:
@@ -34,6 +45,7 @@ jobs:
 
     outputs:
       plan-summary: ${{ steps.summary.outputs.plan-summary }}
+      artifact-id: ${{ steps.upload-summary.outputs.artifact-id }}
 
     defaults:
       run:
@@ -45,6 +57,20 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+
+      - name: Validate plan scope
+        working-directory: ${{ github.workspace }}
+        env:
+          PLAN_SCOPE: ${{ inputs.plan-scope }}
+        run: |
+          if [[ ! "$PLAN_SCOPE" =~ ^[a-z0-9_-]+$ ]]; then
+            echo "::error::Invalid plan scope"
+            exit 1
+          fi
+
+      - name: Test plan reporting scripts
+        working-directory: ${{ github.workspace }}
+        run: bash tests/test-terraform-plan.sh
 
       - name: Setup Terraform
         uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd
@@ -82,33 +108,41 @@ jobs:
       - name: Generate plan summary
         id: summary
         run: |
-          SUMMARY=$(terraform show -json tfplan | jq -r '
-            [.resource_changes[]? |
-            select(.change.actions != ["no-op"])] |
-            if length == 0 then
-              "No resource changes."
-            else
-              .[] |
-              "\(.address | split("[")[0]): \(.change.actions | join(", "))"
-            end
-          ')
+          if ! terraform show -json tfplan 2>/dev/null |
+            jq -er -f "$GITHUB_WORKSPACE/scripts/terraform-plan-summary.jq" \
+            > "$RUNNER_TEMP/plan-summary.txt" 2>/dev/null; then
+            echo "::error::Terraform summary generation failed"
+            exit 1
+          fi
 
           {
             echo "plan-summary<<EOF"
-            echo "$SUMMARY"
+            cat "$RUNNER_TEMP/plan-summary.txt"
             echo "EOF"
           } >> "$GITHUB_OUTPUT"
 
           {
             echo "## Terraform Plan Summary"
             echo '```text'
-            echo "$SUMMARY"
+            cat "$RUNNER_TEMP/plan-summary.txt"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Upload sanitised plan summary
+        id: upload-summary
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: terraform-plan-summary-${{ inputs.plan-scope }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/plan-summary.txt
+          retention-days: 1
+          if-no-files-found: error
+
       - name: Clean up Terraform plan
         if: always()
-        run: rm -f tfplan "$RUNNER_TEMP/terraform-plan.log"
+        run: |
+          rm -f tfplan \
+            "$RUNNER_TEMP/terraform-plan.log" \
+            "$RUNNER_TEMP/plan-summary.txt"
 
   publish-plan:
     name: Publish Terraform Plan
@@ -116,21 +150,42 @@ jobs:
     runs-on: ubuntu-latest
 
     permissions:
+      contents: read
       pull-requests: write
 
     steps:
-      - name: Post plan summary on pull request
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+
+      - name: Download sanitised plan summary
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          artifact-ids: ${{ needs.validate.outputs.artifact-id }}
+          path: ${{ runner.temp }}/terraform-summary
+
+      - name: Publish Terraform plan comment
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-          PLAN_SUMMARY: ${{ needs.validate.outputs.plan-summary }}
+          PLAN_SCOPE: ${{ inputs.plan-scope }}
+          EXPECTED_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          {
-            echo "## Terraform Plan Summary"
-            echo
-            echo '```text'
-            printf '%s\n' "$PLAN_SUMMARY"
-            echo '```'
-          } | gh pr comment "$PR_NUMBER" \
-            --repo "$GITHUB_REPOSITORY" \
-            --body-file -
+          CURRENT_HEAD_SHA=$(gh api \
+            "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" \
+            --jq '.head.sha')
+
+          if [[ "$CURRENT_HEAD_SHA" != "$EXPECTED_HEAD_SHA" ]]; then
+            echo "Skipping outdated Terraform plan."
+            exit 0
+          fi
+
+          export PLAN_SUMMARY
+          PLAN_SUMMARY=$(cat "$RUNNER_TEMP/terraform-summary/plan-summary.txt")
+
+          PLAN_SUMMARY=$(printf 'Commit: %s\n\n%s' \
+            "$EXPECTED_HEAD_SHA" "$PLAN_SUMMARY")
+
+          bash scripts/publish-terraform-plan.sh
