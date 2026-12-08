@@ -50,7 +50,8 @@ locals {
 
   state_keys = [
     "dev/terraform.tfstate",
-    "prod/terraform.tfstate"
+    "prod/terraform.tfstate",
+    "shared/terraform.tfstate"
   ]
 
   # Keep foundational state separate from environment state
