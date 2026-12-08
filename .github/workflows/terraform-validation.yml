@@ -1,6 +1,11 @@
 name: Terraform Validation
 
 on:
+  pull_request:
+    branches:
+      - main
+      - develop
+
   workflow_call:
     inputs:
       working-directory:
@@ -26,7 +31,16 @@ jobs:
     name: Terraform Validate and Plan
     runs-on: ubuntu-latest
 
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    env:
+      TF_VAR_tags: >-
+        {
+          "Project": "golden-path",
+          "Team": "team-charlie",
+          "Service": "platform",
+          "Environment": "shared",
+          "CostCentre": "team-charlie",
+          "ManagedBy": "terraform"
+        }
 
     permissions:
       contents: read
@@ -38,9 +52,20 @@ jobs:
     defaults:
       run:
         shell: bash
-        working-directory: ${{ inputs.working-directory }}
+        working-directory: ${{ inputs.working-directory || 'terraform' }}
 
     steps:
+      - name: Verify authorised pull request
+        working-directory: .
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
+        run: |
+          if [[ "$EVENT_NAME" != "pull_request" || "$HEAD_REPOSITORY" != "$GITHUB_REPOSITORY" ]]; then
+            echo "::error::Only same-repository pull requests are authorised"
+            exit 1
+          fi
+
       - name: Checkout repository
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -49,7 +74,7 @@ jobs:
       - name: Setup Terraform
         uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd
         with:
-          terraform_version: ${{ inputs.terraform-version }}
+          terraform_version: ${{ inputs.terraform-version || '1.15.0' }}
           terraform_wrapper: false
 
       - name: Check Terraform formatting
