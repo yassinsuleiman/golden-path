@@ -31,17 +31,6 @@ jobs:
     name: Terraform Validate and Plan
     runs-on: ubuntu-latest
 
-    env:
-      TF_VAR_tags: >-
-        {
-          "Project": "golden-path",
-          "Team": "team-charlie",
-          "Service": "platform",
-          "Environment": "shared",
-          "CostCentre": "team-charlie",
-          "ManagedBy": "terraform"
-        }
-
     permissions:
       contents: read
       id-token: write
