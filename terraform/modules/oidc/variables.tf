@@ -9,6 +9,7 @@ variable "state_keys" {
   type        = set(string)
   default = [
     "dev/terraform.tfstate",
-    "prod/terraform.tfstate"
+    "prod/terraform.tfstate",
+    "shared/terraform.tfstate"
   ]
 }
