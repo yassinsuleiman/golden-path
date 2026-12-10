@@ -41,6 +41,11 @@ variable "cluster_version" {
 variable "public_access_cidrs" {
   description = "The CIDR blocks allowed to access the EKS cluster"
   type        = list(string)
+
+  validation {
+    condition     = !contains(var.public_access_cidrs, "0.0.0.0/0")
+    error_message = "The public_access_cidrs cannot include 0.0.0.0/0."
+  }
 }
 
 variable "instance_types" {
