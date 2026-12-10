@@ -1,4 +1,3 @@
-
 locals {
   budget_name       = "golden-path-project-budget"
   budget_amount     = 200
@@ -24,7 +23,17 @@ resource "aws_budgets_budget" "project" {
       subscriber_email_addresses = var.budget_alert_emails
     }
   }
+
+  # Warns when AWS predicts we will pass the limit, before we actually do.
+  notification {
+    comparison_operator        = "GREATER_THAN"
+    threshold                  = 100
+    threshold_type             = "PERCENTAGE"
+    notification_type          = "FORECASTED"
+    subscriber_email_addresses = var.budget_alert_emails
+  }
 }
+
 
 variable "budget_alert_emails" {
   description = "List of email addresses to receive budget alerts"

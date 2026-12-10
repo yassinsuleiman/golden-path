@@ -4,7 +4,7 @@ Creates the things that must exist before anything else can run, and must surviv
  
 This is a **foundational** root. It is applied by a **person** using AWS SSO, never by the pipeline. The pipeline needs this bucket before it can run, so it cannot create it. It also must not be able to change its own spending alert.
  
-**Status:** the state bucket is applied, and state is stored in it (`bootstrap/terraform.tfstate`). The budget is written and is applied after review (see "Budget" below).
+**Status:** the state bucket is applied, and state is stored in it (`bootstrap/terraform.tfstate`). The budget (with its forecast alert) is written and is applied after review (see "Budget" below).
  
 ---
  
@@ -26,7 +26,7 @@ It does not create the pipeline login roles. Those live in `terraform/oidc`. It 
 | File | Purpose |
 |---|---|
 | `main.tf` | Versions, backend, provider and default tags, the state bucket and its policy |
-| `budget.tf` | The $200 budget and its email alerts |
+| `budget.tf` | The $200 budget, its email alerts, and the `budget_alert_emails` input |
 | `terraform.tfvars` | Your real values. **Not committed** (ignored by `.gitignore`) |
 | `terraform.tfvars.example` | A template for `terraform.tfvars`. Copy it and fill in real emails |
 | `.terraform.lock.hcl` | Locks the provider version. Commit it |
@@ -40,6 +40,7 @@ The project has $200 of AWS to spend, so the budget is the first alert that must
 | Name | `golden-path-project-budget` |
 | Amount | $200 USD, per month |
 | Alerts | Email when **actual** spend passes 20%, 40%, 60%, 80% and 100% |
+| Forecast alert | Email when AWS **predicts** spend will pass 100% |
 | Who is emailed | The addresses in `budget_alert_emails` |
  
 Things to know:
@@ -51,6 +52,7 @@ budget_alert_emails = ["you@example.com", "teammate@example.com"]
   It has no default on purpose, so a plan can't run with nobody to warn.
 - **The limit is monthly.** If the project crosses two calendar months, each month gets its own $200. Watch the total yourself.
 - **Alerts arrive after the spend.** AWS billing data lags by hours, so don't treat the 100% alert as a safety net. Use the teardown and verify scripts to stop spend.
+- **The forecast alert may stay quiet at first.** AWS predicts from past usage, and a new account may not have enough history yet. The actual-spend alerts work either way.
 - **Permissions.** The SSO role needs `budgets:*` to apply this.
 - **It survives teardown.** The teardown script only touches `platform`, so the budget stays.
  
@@ -95,7 +97,7 @@ terraform init -reconfigure
 terraform plan
 ```
  
-Expected plan after the move into this folder: **1 to add** (the budget), some in-place **tag changes** (the tag values changed to `platform`), and **0 to destroy**. If a plan ever shows a `destroy`, stop and ask.
+Expected plan after the move into this folder: **1 to add** (the budget, with its forecast alert), some in-place **tag changes** (the tag values changed to `platform`), and **0 to destroy**. If a plan ever shows a `destroy`, stop and ask.
  
 A person applies this one, after a second person has looked at the plan. Apply a saved plan so you apply exactly what was reviewed:
  
