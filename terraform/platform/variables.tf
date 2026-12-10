@@ -41,6 +41,7 @@ variable "cluster_version" {
 variable "public_access_cidrs" {
   description = "The CIDR blocks allowed to access the EKS cluster"
   type        = list(string)
+  sensitive   = true
 
   validation {
     condition     = !contains(var.public_access_cidrs, "0.0.0.0/0")
