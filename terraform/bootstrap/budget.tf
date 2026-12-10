@@ -26,3 +26,8 @@ resource "aws_budgets_budget" "project" {
   }
 }
 
+variable "budget_alert_emails" {
+  description = "List of email addresses to receive budget alerts"
+  type        = list(string)
+}
+
