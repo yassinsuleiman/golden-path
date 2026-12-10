@@ -25,3 +25,4 @@ terraform.rc
 # IDE and operating system
 .vscode/
 .DS_Store
+terraform/modules/**/.terraform.lock.hcl
