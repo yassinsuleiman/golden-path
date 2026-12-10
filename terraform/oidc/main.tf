@@ -34,7 +34,15 @@ provider "aws" {
 }
 
 locals {
-  github_repo  = "yassinsuleiman/golden-path"
+  # GitHub sends the owner and repo ID numbers in the token's sub claim for this repo.
+  # The live roles use this format and the PR check passes against it.
+  # The plain format (repo:owner/name) does not match, so don't use it.
+  github_owner    = "yassinsuleiman"
+  github_owner_id = "211730651"
+  github_repo     = "golden-path"
+  github_repo_id  = "1478510907"
+  github_subject  = "repo:${local.github_owner}@${local.github_owner_id}/${local.github_repo}@${local.github_repo_id}"
+
   state_bucket = "golden-path-state-673664038538"
   bucket_arn   = "arn:aws:s3:::${local.state_bucket}"
 
@@ -79,8 +87,8 @@ resource "aws_iam_role" "terraform_plan" {
         Condition = {
           StringEquals = {
             "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
-            # CHANGED: plain format, no ID numbers.
-            "token.actions.githubusercontent.com:sub" = "repo:${local.github_repo}:pull_request"
+            # ID-based format: this is what GitHub sends for this repo.
+            "token.actions.githubusercontent.com:sub" = "${local.github_subject}:pull_request"
           }
         }
       }
@@ -150,8 +158,8 @@ resource "aws_iam_role" "terraform_apply" {
         Condition = {
           StringEquals = {
             "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
-            # CHANGED: plain format, no ID numbers.
-            "token.actions.githubusercontent.com:sub" = "repo:${local.github_repo}:ref:refs/heads/main"
+            # ID-based format: this is what GitHub sends for this repo.
+            "token.actions.githubusercontent.com:sub" = "${local.github_subject}:ref:refs/heads/main"
           }
         }
       }
