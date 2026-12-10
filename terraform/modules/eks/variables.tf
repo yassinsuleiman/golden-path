@@ -59,7 +59,13 @@ variable "node_role_arn" {
   type        = string
 }
 
-variable "tags" {
-  description = "Tags to apply to the EKS resources"
+variable "default_tags" {
+  description = "Default tags to apply to the EKS resources"
   type        = map(string)
+}
+
+variable "admin_principal_arns" {
+  description = "The ARNs of the admin principals for the EKS cluster"
+  type        = list(string)
+  default     = []
 }
