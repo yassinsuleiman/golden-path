@@ -3,8 +3,9 @@
 .terraform/
 *.tfstate
 *.tfstate.*
-*.tfplan
 *.tfvars
+!terraform/platform/terraform.tfvars
+*.tfplan
 *.tfvars.json
 .terraform.tfstate.lock.info
 
@@ -24,3 +25,4 @@ terraform.rc
 # IDE and operating system
 .vscode/
 .DS_Store
+terraform/modules/**/.terraform.lock.hcl
