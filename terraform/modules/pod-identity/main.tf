@@ -27,7 +27,7 @@ data "aws_iam_policy_document" "pod_identity_trust" {
     condition {
       test     = "StringEquals"
       variable = "aws:RequestTag/eks-cluster-arn"
-      values   = [var.cluster_arn]
+      values   = [var.eks_cluster_arn]
     }
 
     condition {
@@ -35,9 +35,6 @@ data "aws_iam_policy_document" "pod_identity_trust" {
       variable = "aws:RequestTag/kubernetes-service-account"
       values   = [var.service_account]
     }
-
-
-
   }
 }
 
@@ -45,7 +42,8 @@ resource "aws_iam_role" "workload" {
   name               = var.role_name
   assume_role_policy = data.aws_iam_policy_document.pod_identity_trust.json
 
-  tags = var.tags
+  tags                 = var.default_tags
+  permissions_boundary = var.permissions_boundary_arn
 }
 
 resource "aws_iam_role_policy_attachment" "workload" {
