@@ -17,7 +17,12 @@ on:
         description: "Terraform CLI version"
         required: false
         type: string
-        default: "1.14.5"
+        default: "1.15.0"
+
+    secrets:
+      PUBLIC_ACCESS_CIDRS:
+        description: "Authorised EKS public access CIDRs"
+        required: false
 
     outputs:
       plan-summary:
@@ -41,7 +46,7 @@ jobs:
     defaults:
       run:
         shell: bash
-        working-directory: ${{ inputs.working-directory || 'terraform' }}
+        working-directory: ${{ inputs.working-directory || 'terraform/platform' }}
 
     steps:
       - name: Verify authorised pull request
@@ -75,6 +80,22 @@ jobs:
       - name: Validate Terraform configuration
         run: terraform validate
 
+      - name: Verify required platform configuration
+        env:
+          WORKING_DIRECTORY: ${{ inputs.working-directory || 'terraform/platform' }}
+          TF_VAR_public_access_cidrs: ${{ secrets.PUBLIC_ACCESS_CIDRS }}
+        run: |
+          if [[ "$WORKING_DIRECTORY" == "terraform/platform" ]]; then
+            if ! printf '%s' "$TF_VAR_public_access_cidrs" | jq -e '
+              type == "array" and
+              length > 0 and
+              all(.[]; type == "string" and . != "0.0.0.0/0")
+            ' > /dev/null 2>&1; then
+              echo "::error::PUBLIC_ACCESS_CIDRS must contain a non-empty JSON array of authorised CIDRs"
+              exit 1
+            fi
+          fi
+
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e
         with:
@@ -87,6 +108,8 @@ jobs:
         run: terraform init -input=false -reconfigure
 
       - name: Generate Terraform plan
+        env:
+          TF_VAR_public_access_cidrs: ${{ secrets.PUBLIC_ACCESS_CIDRS }}
         run: |
           if ! terraform plan -input=false -out=tfplan > "$RUNNER_TEMP/terraform-plan.log" 2>&1; then
             echo "::error::Terraform planning failed"
