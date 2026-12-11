@@ -24,13 +24,19 @@ variable "policy_arns" {
   default     = []
 }
 
-variable "cluster_arn" {
+variable "eks_cluster_arn" {
   description = "The ARN of the EKS cluster"
   type        = string
 }
 
-variable "tags" {
+variable "default_tags" {
   description = "Tags to apply to the IAM role"
   type        = map(string)
   default     = {}
+}
+
+variable "permissions_boundary_arn" {
+  description = "The ARN of the permissions boundary to apply to the IAM role"
+  type        = string
+  default     = null
 }
