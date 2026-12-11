@@ -1,0 +1,203 @@
+name: Terraform Destroy
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Environment to destroy"
+        required: true
+        type: choice
+        options:
+          - dev
+          - prod
+      terraform-version:
+        description: "Terraform version"
+        required: true
+        type: string
+      confirmation:
+        description: "Type DESTROY to confirm"
+        required: true
+        type: string
+
+  workflow_call:
+    inputs:
+      environment:
+        required: true
+        type: string
+      terraform-version:
+        required: true
+        type: string
+      confirmation:
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: terraform-destroy-${{ inputs.environment }}
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: eu-west-2
+  STATE_BUCKET: golden-path-state-673664038538
+
+jobs:
+  plan-destroy:
+    name: Plan Terraform Destroy
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Validate inputs
+        env:
+          TARGET_ENV: ${{ inputs.environment }}
+          CONFIRMATION: ${{ inputs.confirmation }}
+        run: |
+          set -euo pipefail
+          [[ "$TARGET_ENV" == "dev" || "$TARGET_ENV" == "prod" ]]
+          [[ "$CONFIRMATION" == "DESTROY" ]]
+
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd
+        with:
+          terraform_version: ${{ inputs.terraform-version }}
+          terraform_wrapper: false
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e
+        with:
+          role-to-assume: arn:aws:iam::${{ vars.AWS_ACCOUNT_ID }}:role/team-charlie-terraform-destroy-plan
+          aws-region: ${{ env.AWS_REGION }}
+          allowed-account-ids: ${{ vars.AWS_ACCOUNT_ID }}
+
+      - name: Initialise Terraform
+        working-directory: terraform/environments/${{ inputs.environment }}
+        run: terraform init -input=false -reconfigure -lockfile=readonly
+
+      - name: Generate destruction plan
+        working-directory: terraform/environments/${{ inputs.environment }}
+        run: |
+          terraform plan -destroy -input=false \
+            -lock-timeout=5m -out=destroy.tfplan \
+            > "$RUNNER_TEMP/destroy.log" 2>&1
+
+      - name: Validate and summarise destruction plan
+        working-directory: terraform/environments/${{ inputs.environment }}
+        run: |
+          set -euo pipefail
+
+          terraform show -json destroy.tfplan > "$RUNNER_TEMP/plan.json"
+
+          jq -e --arg bucket "$STATE_BUCKET" '
+            all(.resource_changes[]?;
+              (.change.actions == ["no-op"]) or
+              (.change.actions == ["read"]) or
+              (
+                .change.actions == ["delete"] and
+                .type != "aws_iam_openid_connect_provider" and
+                .type != "aws_iam_role" and
+                .type != "aws_iam_role_policy" and
+                (.change.before.bucket != $bucket)
+              )
+            )
+          ' "$RUNNER_TEMP/plan.json" > /dev/null
+
+          printf '## Resources scheduled for destruction\n\n' >> "$GITHUB_STEP_SUMMARY"
+
+          jq -r '
+            .resource_changes[]?
+            | select(.change.actions == ["delete"])
+            | "- \(.address)"
+          ' "$RUNNER_TEMP/plan.json" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload destruction plan
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: destroy-${{ inputs.environment }}-${{ github.run_attempt }}
+          path: terraform/environments/${{ inputs.environment }}/destroy.tfplan
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Clean up plan files
+        if: always()
+        working-directory: terraform/environments/${{ inputs.environment }}
+        run: |
+          rm -f destroy.tfplan "$RUNNER_TEMP/plan.json" "$RUNNER_TEMP/destroy.log"
+
+  execute-destroy:
+    name: Execute Terraform Destroy
+    needs: plan-destroy
+    runs-on: ubuntu-latest
+    environment: destroy-${{ inputs.environment }}
+
+    permissions:
+      contents: read
+      id-token: write
+
+    defaults:
+      run:
+        shell: bash
+        working-directory: terraform/environments/${{ inputs.environment }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd
+        with:
+          terraform_version: ${{ inputs.terraform-version }}
+          terraform_wrapper: false
+
+      - name: Download approved plan
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: destroy-${{ inputs.environment }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/destroy-plan
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e
+        with:
+          role-to-assume: arn:aws:iam::${{ vars.AWS_ACCOUNT_ID }}:role/team-charlie-terraform-destroy
+          aws-region: ${{ env.AWS_REGION }}
+          allowed-account-ids: ${{ vars.AWS_ACCOUNT_ID }}
+
+      - name: Initialise Terraform
+        run: terraform init -input=false -reconfigure -lockfile=readonly
+
+      - name: Execute approved destruction plan
+        run: |
+          terraform apply -input=false -lock-timeout=5m \
+            "$RUNNER_TEMP/destroy-plan/destroy.tfplan"
+
+      - name: Verify infrastructure removal
+        run: |
+          set -euo pipefail
+          REMAINING=$(terraform state list)
+          [[ -z "$REMAINING" ]]
+
+      - name: Check remaining AWS resources
+        env:
+          TARGET_ENV: ${{ inputs.environment }}
+        run: |
+          aws resourcegroupstaggingapi get-resources \
+            --region "$AWS_REGION" \
+            --tag-filters "Key=Environment,Values=$TARGET_ENV" \
+            --query 'ResourceTagMappingList[].ResourceARN' \
+            --output json
+
+      - name: Clean up destruction plan
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/destroy-plan"
+
