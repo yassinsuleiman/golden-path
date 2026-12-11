@@ -120,5 +120,10 @@ publishing. Temporary image artifacts expire after one day.
 The vulnerability scan gate must run in the build job
 before the container image is uploaded for publishing.
 
-When rerunning failed publishing jobs, rerun all jobs
-so the build and publish jobs use the same run attempt.
+The publish job consumes the original image tag from
+the build job. If publishing fails before the image
+is pushed, it can be retried using the original artifact
+while that artifact remains available.
+
+If the image was already pushed to immutable ECR before
+a later step failed, rerun all jobs to generate a new tag.

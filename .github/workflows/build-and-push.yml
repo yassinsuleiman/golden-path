@@ -46,6 +46,7 @@ jobs:
 
     outputs:
       artifact-id: ${{ steps.upload.outputs.artifact-id }}
+      image-tag: ${{ env.IMAGE_TAG }}
 
     env:
       AWS_REGION: eu-west-2
@@ -120,7 +121,7 @@ jobs:
       AWS_REGION: eu-west-2
       ECR_REPOSITORY: ${{ inputs.ecr-repository }}
       AWS_ACCOUNT_ID: ${{ inputs.aws-account-id }}
-      IMAGE_TAG: ${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+      IMAGE_TAG: ${{ needs.build.outputs.image-tag }}
 
     steps:
       - name: Download container image
